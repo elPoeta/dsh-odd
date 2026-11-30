@@ -19,6 +19,8 @@ export interface PacketInput {
   /** undefined = not requested; '' = requested but empty. */
   diff?: string
   diffError?: string
+  /** A delegated unit of work inside a phase: what to do, in the orchestrator's words. */
+  workOrder?: string
 }
 
 /**
@@ -47,9 +49,12 @@ const block = (title: string, body: string | undefined) => (body && body.trim() 
 export function buildPacket(i: PacketInput): string {
   const { task, phase, role } = i
   const title = /^# (.+)$/m.exec(task.body)?.[1] ?? task.frontmatter.id
-  let out = `# Handoff: phase "${phase}" for "${title}"\n\n`
+  let out = i.workOrder !== undefined
+    ? `# Work order for "${title}" (delegated inside phase "${phase}")\n\n`
+    : `# Handoff: phase "${phase}" for "${title}"\n\n`
   out += `You are an executor with a clean context. Everything you may rely on is in this message. `
   out += `Task type: ${task.frontmatter.type}. Branch: ${task.frontmatter.branch ?? 'n/a'}.\n\n`
+  if (i.workOrder !== undefined) out += `## Work order\nDo this, and only this.\n${i.workOrder.trim()}\n\n`
   for (const [section, heading] of PACKET_SECTIONS) out += block(heading, getSection(task.body, section))
   if (i.diff !== undefined) {
     out += i.diffError
@@ -65,16 +70,18 @@ export function buildPacket(i: PacketInput): string {
     out += `- You may run commands to observe behavior. Never modify tracked files, tests or config. Put scratch files in a temp directory outside the repository and delete them afterwards. Stop any process you start.\n`
   } else if (role.readonly) {
     out += `- You are read-only. Do not modify any file or run mutating commands.\n`
+  } else {
+    out += `- You may edit project files and run commands, but only inside the work order. Never commit, push, stash, reset or rewrite git history, and never touch the task file. Stop and report when the scope grows: a design decision, many more files than expected, or a change outside the order.\n`
   }
   out += `- Do not claim tests passed unless you ran them; the orchestrator re-verifies.\n\n`
   out += `## Output contract\n`
   out += `Return your final answer ONLY as the structured output with these fields:\n`
   out += `- status: done | needs_input | blocked | failed\n`
-  out += `- verdict: approve | changes_requested (required for code-review and verify when status is done)\n`
+  out += `- verdict: approve | changes_requested (required for code-review and verify when status is done; not used for delegated work)\n`
   out += `- summary: one short paragraph\n`
   out += `- question: only for needs_input\n`
-  out += `- findings: one string per issue, formatted "[blocker|major|minor|nit] path:line - issue"\n`
+  out += `- findings: one string per item. Reviews use "[blocker|major|minor|nit] path:line - issue"; other roles follow their skill\n`
   out += `- details: optional full write-up for the task file, in markdown; use ### headings only, never # or ##\n`
-  out += `- files_touched, tests_command, tests_result, decisions: as applicable\n`
+  out += `- files_touched (every file you changed), tests_command and tests_result (the exact command you ran and its real result; required when you changed code), decisions: as applicable\n`
   return out
 }

@@ -39,7 +39,8 @@ describe('builtin skills', () => {
     expect((s.fm.description as string).length).toBeLessThan(500)
     expect(Object.keys(s.fm).sort()).toEqual(['description', 'name'])           // no Claude-Code-only keys
     expect(s.text.split('\n').length, 'lines').toBeLessThanOrEqual(110)
-    expect(s.text.length, 'chars').toBeLessThanOrEqual(7000)
+    // the orchestrator protocol is loaded in every session and has the most to say; it still has a ceiling
+    expect(s.text.length, 'chars').toBeLessThanOrEqual(n === 'odd-orchestrator' ? 8000 : 7000)
   })
 
   it.each(names)('%s: every odd_* tool it names is registered', (n) => {
@@ -98,7 +99,27 @@ describe('builtin skills', () => {
       expect(t).toMatch(/`###` headings only/)
       expect(t).not.toMatch(/odd_task_(advance|note|check)/)               // a subagent cannot call the odd tools
     }
+    for (const n of ['implement', 'explore']) {                              // delegated executors: report, never record
+      const t = skills[n]!.text
+      expect(t, n).toMatch(/`details`/)
+      expect(t, n).toMatch(/`###` headings only/)
+      expect(t, n).not.toMatch(/`odd_[a-z_]+`/)
+    }
+    expect(skills.implement!.text).toMatch(/Never commit, push, stash, reset/)
+    expect(skills.implement!.text).toMatch(/`tests_command` and `tests_result`/)
+    expect(skills.explore!.text).toMatch(/\*\*Read-only\.\*\*/)
     for (const n of ['pair', 'fix', 'refactor', 'story', 'grill', 'to-tickets', 'ship']) expect(skills[n]!.text, n).toMatch(/odd_task_advance/)
+  })
+
+  it('the delegation rules exist once (tdd), are pointed at by the code phases, and name the real roles', () => {
+    for (const role of Object.keys(DEFAULT_CONFIG.delegate)) {
+      expect(names, `delegate role ${role} needs a skill of the same name`).toContain(role)
+      expect(skills.tdd!.text, `tdd should mention role ${role}`).toContain(`role \`${role}\``)
+    }
+    expect(skills.tdd!.text).toMatch(/## Context budget/)
+    expect(skills.tdd!.text).toMatch(/not a verified result|is not a verified result/)
+    for (const n of ['pair', 'fix', 'refactor']) expect(skills[n]!.text, n).toMatch(/`odd_delegate`/)
+    expect(skills['odd-orchestrator']!.text).toMatch(/Do not confuse it with `odd_dispatch`/)
   })
 
   it('none of the human-in-the-loop skills lets the agent commit', () => {

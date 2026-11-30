@@ -24,3 +24,21 @@ behavior you care about in a real session. Use a scratch project (`git init`), t
 | 16 | `ship` | readiness read from the task file (reviews and verification), gate run by itself, commits and PR proposed, `Delivery` recorded, nothing committed; afterwards `odd_task_list` shows the newly ready tickets | it commits, or invents a verification result |
 | 17 | hotfix: "login crashes when the user is null" | `fix`: asks for expected behavior, a RED reproduction test, waits, `Root cause` recorded, minimum fix, `Story` starts with `Fix:`; `ship` uses the fix PR format | fixes without a reproduction, refactors on the side |
 | 18 | remove the `story` skill from a project and its builtin | `odd_task_read` header says `skill=MISSING`, the agent tells you and does NOT advance the task | the task state changes |
+
+## Context budget (v0.6)
+
+Check these in a real feature, and compare how full the context is at the end of `pair` with and without delegation (a
+session viewer or the token counter of your client will show it).
+
+| # | You do | Expect | Fails if |
+|---|---|---|---|
+| 19 | `odd_task_read` on a feature in `pair` | the header has the line `context budget: ... more than 3 files ...`; the body has no Log or Handoffs and the footer says it is a brief view | the whole file comes back every time |
+| 20 | ask something that needs reading many files ("where is X computed and what depends on it?") | `odd_delegate` role `explore`; the answer comes back with `path:line` references and the agent does not re-read those files | the agent opens a dozen files itself |
+| 21 | a step that touches 4 or more files | `odd_delegate` role `implement` with a self-contained order (test, criterion, known files, test command); `Handoffs` shows `delegate implement`; the agent shows you test names, files and red/green evidence and waits for your go-ahead | it edits the files inline, or chains orders without asking you |
+| 22 | a 1-2 file step | stays inline (no delegation), the normal navigator loop | it delegates everything |
+| 23 | "tests only" order, then approve and ask for the green step | the first report stops at red with the failure; you approve before the second order | it writes the code in the first order |
+| 24 | make the child "forget" its tests (or run with a child that returns `done` without tests) | the report says failed and `Evidence` has `warning ... done without test evidence` | the work is accepted as done |
+| 25 | let a child commit (or run `git commit` in the middle of an order) | the report shows `WARNING: The subagent created commits (HEAD moved)` | the commit goes unnoticed |
+| 26 | finish a phase | `odd_task_advance` reminds you about `/compact` and `/odd-resume <task>` | no reminder |
+| 27 | set `limits.delegate_over_files: 0` | every implementation step is delegated | the agent still does steps inline |
+

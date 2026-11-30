@@ -46,11 +46,20 @@ When unsure, ask the human which one it is. Quick questions and tiny edits do no
 6. After the human answers a pending question, call `odd_task_answer`, then re-run the same phase.
 7. If the human interrupts or says stop, stop. Do not call `odd_task_advance` with an invented outcome: the task file already says where to resume.
 
+## Context budget
+
+Your context window carries the whole conversation, so spend it on decisions, not on reading code.
+
+- `odd_delegate` hands ONE unit of work to a clean-context subagent without leaving the phase: role `explore` for a question that would take reading more than 3 files, role `implement` for a step that touches more files than the threshold in the `odd_task_read` header. The `tdd` skill has the rules. Do not confuse it with `odd_dispatch`, which runs a whole phase (code-review, verify) and advances the workflow.
+- A delegated result is not a verified result: read the warnings, check `git status`, and show the human what changed before the next order.
+- `odd_task_read` returns a brief view by default. Pass `view: "full"` only when you need the Log, Handoffs, Reviews, Verification or Delivery.
+- When a phase ends, `odd_task_advance` reminds the human that they can `/compact` or open a new session and `/odd-resume <name>`: all state lives in the task file.
+
 ## Rules
 
 - If the status is `blocked`, stop and tell the human why. Do not work around the circuit breaker.
 - Do not commit or push unless the human asks.
-- A dispatched subagent never writes the task file and cannot see it; only you record results.
+- A subagent (dispatched or delegated) never writes the task file and cannot see it; only you record results.
 - Do not edit the task file by hand; use the `odd_task_*` tools (they lock, validate and keep the structure intact).
 
 ## Memory (only when Engram is enabled)

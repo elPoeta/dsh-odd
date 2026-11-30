@@ -13,7 +13,7 @@
  * (agent.session.header.cwd), so state always lands in the project the session works in.
  */
 import { defaultExec } from '../core/exec'
-import { dispatchPhase, formatReport, phaseMode } from '../core/dispatch'
+import { delegateWork, dispatchPhase, formatDelegateReport, formatReport, phaseMode } from '../core/dispatch'
 import {
   assertCapturable, formatCapture, formatMemoryStatus, formatRecall, missingMemoryTools,
   planCapture, planRecall, recordCapture, type CapturePlan,
@@ -28,7 +28,7 @@ import {
   unblockTask, unresolvedBlockers,
 } from '../core/store'
 import {
-  KNOWN_SECTIONS, TASK_TYPES, appendLog, appendToSection, checkItem, sectionNames, sectionProgress, serializeTask, setNextStep, setSection,
+  KNOWN_SECTIONS, TASK_TYPES, BRIEF_EVIDENCE_LINES, appendLog, briefTask, appendToSection, checkItem, sectionNames, sectionProgress, serializeTask, setNextStep, setSection,
   uncheckedItems, type TaskType,
 } from '../core/task'
 import { OUTCOMES, advance, resolveInput, type Outcome } from '../core/workflow'
@@ -167,8 +167,8 @@ export function registerAll(ctx: AnyCtx, opts: AdapterOptions): void {
       return setup + serializeTask(task) + hint
     })
 
-  tool('odd_task_read', 'Read a task file. Always call this first when resuming work. The first line says whether the current phase runs inline or via odd_dispatch, and which skill applies.',
-    { name: str }, ['name'],
+  tool('odd_task_read', 'Read a task file. Always call this first when resuming work. The first line says whether the current phase runs inline or via odd_dispatch, and which skill applies. By default it returns a brief view (no Log, Handoffs, Reviews, Verification, Delivery or Memory, and only the tail of Evidence) to spare your context; pass view "full" only when you need those.',
+    { name: str, view: { type: 'string', enum: ['brief', 'full'] } }, ['name'],
     async (a, _e, cwd) => {
       const t = await readTask(cwd, a.name!, rootDir)
       const cfg = await loadConfig(cwd, rootDir)
@@ -183,7 +183,19 @@ export function registerAll(ctx: AnyCtx, opts: AdapterOptions): void {
       const blockers = await unresolvedBlockers(cwd, t, rootDir)
       const blocked = blockers.length
         ? `\n[odd] BLOCKED by ${formatBlockers(blockers)}. Do not work on this task; pick a ready one (odd_task_list), or odd_task_unblock if the dependency is no longer needed.` : ''
-      return `[odd] phase=${t.frontmatter.phase} mode=${mode} ${skillInfo} -> ${hint}${blocked}\n\n${serializeTask(t)}`
+      const over = cfg.limits.delegate_over_files
+      const roles = Object.keys(cfg.delegate)
+      const budget = mode === 'inline' && roles.length
+        ? `\n[odd] context budget: keep your context for decisions. ` +
+          (over === 0
+            ? `Delegate every implementation step with odd_delegate (role implement) and every exploration over 3 files (role explore).`
+            : `Delegate with odd_delegate (roles: ${roles.join(', ')}) when a step touches more than ${over} files, or when understanding the code means reading more than 3.`)
+        : ''
+      const brief = a.view !== 'full' ? briefTask(t) : undefined
+      const footer = brief && (brief.omitted.length || brief.evidenceTrimmed)
+        ? `\n\n[odd] brief view: ${[brief.omitted.length ? `omitted ${brief.omitted.join(', ')}` : '', brief.evidenceTrimmed ? `Evidence shows the last ${BRIEF_EVIDENCE_LINES} lines` : ''].filter(Boolean).join('; ')}. Call odd_task_read with view "full" for everything.`
+        : ''
+      return `[odd] phase=${t.frontmatter.phase} mode=${mode} ${skillInfo} -> ${hint}${blocked}${budget}\n\n${serializeTask(brief ? brief.task : t)}${footer}`
     })
 
   tool('odd_dispatch', "Run the task's CURRENT phase in a clean-context subagent (only phases with mode=subagent). Records the result in the md and advances the workflow.",
@@ -197,6 +209,16 @@ export function registerAll(ctx: AnyCtx, opts: AdapterOptions): void {
       return formatReport(report)
     })
 
+  tool('odd_delegate', 'Hand ONE unit of work to a clean-context subagent WITHOUT leaving your phase, so file reads, edits and test output stay out of your context. Use it when a step touches more than the threshold of files shown in odd_task_read, or when understanding the code means reading many files. Roles: "implement" edits files and runs commands (test first, never commits, never touches the task file); "explore" is read-only and answers a question with path:line references. The subagent sees none of this conversation: the order must be self-contained (what to do, which tests or criteria, known files, the test command, constraints). It does not advance the workflow: you read the report, show the human what changed and decide the next order.',
+    { name: str, role: str, order: str }, ['name', 'role', 'order'],
+    async (a, exec, cwd) => {
+      if (!exec?.agent) throw new Error('odd_delegate needs a calling agent (exec.agent was undefined)')
+      await assertNotBlocked(cwd, a.name!)
+      const client = createSubagentClient(ctx, exec.agent)
+      const report = await delegateWork({ client, exec: defaultExec, builtinDirs }, cwd, a.name!, a.role!, a.order!, exec.signal ?? new AbortController().signal, rootDir)
+      return formatDelegateReport(report)
+    })
+
   tool('odd_task_advance', 'Record a phase result and move the workflow forward (applies circuit breakers).',
     { name: str, outcome: { type: 'string', enum: OUTCOMES }, summary: str, question: str }, ['name', 'outcome', 'summary'],
     async (a, _e, cwd) => {
@@ -206,7 +228,9 @@ export function registerAll(ctx: AnyCtx, opts: AdapterOptions): void {
       const closed = t.frontmatter.status === 'done' || t.frontmatter.status === 'blocked'
       const hint = closed && (await loadConfig(cwd, rootDir)).memory.enabled
         ? `\n[odd] Task closed: record Decisions, Lessons${t.frontmatter.type === 'hotfix' ? ' and Root cause' : ''} in the task file, then call odd_memory_capture.` : ''
-      return `status=${t.frontmatter.status} phase=${t.frontmatter.phase} review_loops=${t.frontmatter.review_loops}${hint}`
+      const tip = a.outcome === 'done' && t.frontmatter.status === 'in_progress'
+        ? `\n[odd] Phase finished. All state is in the task file, so this is a good moment to /compact, or to start a new session and run /odd-resume ${t.frontmatter.id}.` : ''
+      return `status=${t.frontmatter.status} phase=${t.frontmatter.phase} review_loops=${t.frontmatter.review_loops}${hint}${tip}`
     })
 
   tool('odd_task_unblock', 'Remove a dependency edge from a task (the blocker was dropped, merged or is no longer needed). Logged in the task. Only do this when the human agrees.',

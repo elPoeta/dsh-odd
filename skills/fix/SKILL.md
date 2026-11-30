@@ -17,7 +17,7 @@ Version: 2.0 (ODD). Reads: Goal, Answers, Evidence, Reviews, Verification. Write
 
 ## 0. Setup
 
-Load the `tdd` skill and the `testing` skill (`odd_skill_load`). `tdd` defines the setup (test command, git state, baseline), the cycle, the stop rules and the test rules. This phase adds the bug-specific flow below.
+Load the `tdd` skill and the `testing` skill (`odd_skill_load`). `tdd` defines the setup (test command, git state, baseline), the cycle, the stop rules, the test rules and the context budget (delegate with `odd_delegate` when a step touches many files). This phase adds the bug-specific flow below.
 
 **Back from a review?** Read the findings in Evidence and the write-up under "Reviews" or "Verification", and address them first.
 

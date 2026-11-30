@@ -45,7 +45,7 @@ Before the first round, read `AGENTS.md` (or `CLAUDE.md`) and skim the code, so 
 
 ## Facts are yours, decisions are mine
 
-Finding *facts* is your job, never mine. When a frontier question needs a fact from the environment (code, files, configuration, docs, git history), find it yourself with your read and search tools. For a larger exploration, delegate it to a read-only sub-agent (the `subagent` tool) when it is available. Do not ask me for anything you could look up.
+Finding *facts* is your job, never mine. When a frontier question needs a fact from the environment (code, files, configuration, docs, git history), find it yourself with your read and search tools. For an exploration that needs more than 3 files, delegate it with `odd_delegate` (role `explore`) so the answer comes back compact. Do not ask me for anything you could look up.
 
 Do not block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the report; ask the rest of the frontier now. The *decisions* are mine: put each to me and wait.
 

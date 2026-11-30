@@ -24,7 +24,7 @@ Do not invent requirements. If a decision you need is not recorded, ask me, one 
 
 ### 2. Explore the codebase (optional)
 
-If you have not explored the code yet, do it to understand its current state. Use the project's domain vocabulary (`AGENTS.md`, glossary, `docs/adr`) in titles and descriptions, and respect the decisions recorded in the area you touch.
+If you have not explored the code yet, do it (over 3 files: `odd_delegate`, role `explore`). Use the project's domain vocabulary (`AGENTS.md`, glossary, `docs/adr`) in titles and descriptions, and respect the decisions recorded in the area you touch.
 
 Look for prefactoring that makes the implementation easier: "Make the change easy, then make the easy change."
 
@@ -45,7 +45,7 @@ Rules that keep the breakdown honest:
 - **The first ticket is the walking skeleton:** the smallest slice usable end to end.
 - **Order by dependency first, then by value to the user.** Numbering follows that order.
 - **Few tickets: about 10-15.** If the plan needs more, group them into phases and break down only the first. Record the later phases as one-line themes under "Backlog" for me to confirm; when we reach one, start a new `plan` task at `to-tickets` with its theme as the goal.
-- **Respect the decisions recorded by `grill`,** especially the expensive-to-change ones (tenancy, permissions, offline or sync, languages or currencies, stack): they shape the first slices.
+- **Respect the decisions recorded by `grill`,** especially the expensive-to-change ones (tenancy, permissions, offline, languages, stack): they shape the first slices.
 
 Give each ticket its **blocking edges**: the other tickets that must complete before it can start. Only real gates count; a ticket without blockers can start now. A pure chain usually means the slicing is wrong.
 

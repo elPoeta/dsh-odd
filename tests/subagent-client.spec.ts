@@ -41,7 +41,8 @@ describe('subagent client (ctx.subagents.start contract)', () => {
     expect(s.maxDepth).toBe(1)
     expect(s.parent).toBe(parent)
     expect(s.signal).toBeInstanceOf(AbortSignal)
-    expect(s.toolFilter).toEqual({ deny: ['write', 'edit', 'bash', 'subagent', 'odd_task_advance'] }) // intersected with registered tools, no pwsh
+    expect(Object.keys(s.toolFilter)).toEqual(['deny'])
+    expect(new Set(s.toolFilter.deny)).toEqual(new Set(['write', 'edit', 'bash', 'subagent', 'odd_task_advance'])) // intersected with registered tools, no pwsh
     expect(r).toEqual({ stopReason: 'completed', structured: { status: 'done', summary: 's' }, outputText: 'hi' })
     expect(state.disposed).toBe(1)
   })

@@ -17,7 +17,7 @@ Version: 2.0 (ODD). Reads: Goal, Test list, Decisions, Answers, Evidence, Review
 
 ## 0. Setup
 
-Load the `tdd` skill and the `testing` skill (`odd_skill_load`). `tdd` defines the setup (test command, git state, baseline), the stop rules and the test rules. **Back from a review?** Read the findings in Evidence and under "Reviews" and address them first.
+Load the `tdd` skill and the `testing` skill (`odd_skill_load`). `tdd` defines the setup (test command, git state, baseline), the stop rules, the test rules and the context budget (a refactor often touches many files: delegate steps with `odd_delegate`). **Back from a review?** Read the findings in Evidence and under "Reviews" and address them first.
 
 ## 1. Understand
 

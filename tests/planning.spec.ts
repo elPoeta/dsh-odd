@@ -49,7 +49,7 @@ describe('md integrity: text can never change the file structure', () => {
     const { call } = setup()
     await call('odd_task_create', { name: 'pr-test', type: 'feature' })
     await call('odd_task_note', { name: 'pr-test', section: 'Delivery', text: '## Story\nAs a user\n## What changed\n- x', mode: 'replace' })
-    const md = parseTask(await call('odd_task_read', { name: 'pr-test' }).then((s) => s.split('\n\n').slice(1).join('\n\n')))
+    const md = parseTask(await call('odd_task_read', { name: 'pr-test', view: 'full' }).then((s) => s.split('\n\n').slice(1).join('\n\n')))
     expect(sectionNames(md.body)).not.toContain('Story\nAs a user')
     expect(getSection(md.body, 'Delivery')).toContain('### Story')
     expect(sectionNames(md.body).filter((n) => n === 'Story')).toHaveLength(1)    // only the template's own one

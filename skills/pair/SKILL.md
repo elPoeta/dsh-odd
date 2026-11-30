@@ -17,7 +17,7 @@ Version: 2.0 (ODD). Reads: Story, Acceptance criteria, Implementation plan, Out 
 
 ## 0. Setup
 
-- Load the `tdd` skill and the `testing` skill (`odd_skill_load`). `tdd` defines the setup (test command, git state, baseline recorded in Evidence), the test list, the cycle, the stop rules and the micro message. This phase only adds what follows.
+- Load the `tdd` skill and the `testing` skill (`odd_skill_load`). `tdd` defines the setup (test command, git state, baseline recorded in Evidence), the test list, the cycle, the stop rules, the micro message and the **context budget** (when to delegate exploration and implementation with `odd_delegate`). This phase only adds what follows.
 - **Back from a review?** If the task is in this phase again after `code-review` or `verify`, read the findings in Evidence ("code-review finding", "verify finding") and the full write-up under "Reviews" or "Verification". Address those first, before anything new, using the "Review findings" variant of `tdd`. Do not start new work.
 
 ## 1. Review the story

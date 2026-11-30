@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** The skills this plugin ships. Anything else a developer drops into skills/ is not ours to lint. */
-export const SHIPPED = ['code-review', 'fix', 'grill', 'odd-orchestrator', 'pair', 'refactor', 'ship', 'story', 'tdd', 'testing', 'to-tickets', 'verify']
+export const SHIPPED = ['code-review', 'explore', 'fix', 'grill', 'implement', 'odd-orchestrator', 'pair', 'refactor', 'ship', 'story', 'tdd', 'testing', 'to-tickets', 'verify']
 
 export const PLUGIN_SKILLS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'skills')
 

@@ -228,3 +228,33 @@ export function appendLog(task: Task, actor: string, message: string, now = new 
 export function setNextStep(task: Task, text: string): Task {
   return { ...task, body: setSection(task.body, 'Next step', text) }
 }
+
+// ------------------------------------------------------------------ brief view
+
+/** Sections a resuming agent rarely needs: history and long reports. Available with view "full". */
+export const BRIEF_OMIT = ['Log', 'Handoffs', 'Reviews', 'Verification', 'Delivery', 'Memory']
+export const BRIEF_EVIDENCE_LINES = 15
+
+export function removeSection(body: string, name: string): string {
+  const sp = split(body)
+  return join({ pre: sp.pre, sections: sp.sections.filter((s) => !same(s.name, name)) })
+}
+
+/**
+ * A smaller read of the task for the orchestrator's context: drops history and long reports and keeps only
+ * the tail of Evidence. Every re-read of a growing file is paid for in the context window.
+ */
+export function briefTask(task: Task): { task: Task; omitted: string[]; evidenceTrimmed: boolean } {
+  let body = task.body
+  const omitted: string[] = []
+  for (const name of BRIEF_OMIT) {
+    if ((getSection(body, name) ?? '').trim()) { omitted.push(name); body = removeSection(body, name) }
+  }
+  let evidenceTrimmed = false
+  const lines = (getSection(body, 'Evidence') ?? '').split('\n').filter((l) => l.trim())
+  if (lines.length > BRIEF_EVIDENCE_LINES) {
+    evidenceTrimmed = true
+    body = setSection(body, 'Evidence', `[... ${lines.length - BRIEF_EVIDENCE_LINES} earlier lines omitted]\n${lines.slice(-BRIEF_EVIDENCE_LINES).join('\n')}`)
+  }
+  return { task: { ...task, body }, omitted, evidenceTrimmed }
+}

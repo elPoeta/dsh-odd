@@ -22,6 +22,8 @@ export interface RoleConfig {
   allow_shell: boolean
   /** Extra skills embedded in the handoff packet next to the phase skill (e.g. "testing"). */
   skills: string[]
+  /** A `done` report must carry the test command and its result, or it is treated as failed. */
+  require_tests: boolean
   persona?: string
   /**
    * Engram access for the child: 'none' hides every mem_* tool (default: the child
@@ -59,7 +61,7 @@ export interface OddConfig {
   version: number
   /** manual = ask the human between phases; auto = only for low-risk phases. */
   mode: 'manual' | 'auto'
-  limits: { max_review_loops: number; max_step_retries: number }
+  limits: { max_review_loops: number; max_step_retries: number; delegate_over_files: number }
   /** Ordered phases per task type. Each phase maps to a skill name. */
   workflows: Record<TaskType, string[]>
   /** Phase to return to when code-review requests changes. */
@@ -68,6 +70,8 @@ export interface OddConfig {
   skills_paths: string[]
   /** Phases that run in a subagent. Phases not listed run inline in the main agent. */
   dispatch: Record<string, RoleConfig>
+  /** Units of work an agent hands to a clean-context subagent without leaving its phase (odd_delegate). */
+  delegate: Record<string, RoleConfig>
   /** Map a phase to a skill with a different name (use your own skills without renaming them). */
   phase_skills: Record<string, string>
   /** Command whose stdout is the change set handed to reviewers. */
@@ -85,16 +89,24 @@ export interface OddConfig {
 export const SKILL_PATH_TOKENS = ['project', 'dsh_home', 'agents_home']
 
 export const SHELL_TOOLS = ['bash', 'pwsh']
+export const MUTATION_TOOLS = ['write', 'edit', 'apply_patch', 'str_replace_editor', 'bash', 'pwsh']
 
-export const READONLY_DENY = [
-  'write', 'edit', 'apply_patch', 'str_replace_editor', 'bash', 'pwsh',
+/**
+ * Hidden from EVERY subagent, whatever its role: further delegation, asking the human, and all
+ * orchestrator tools (only the orchestrator reads or writes the task file). A test guarantees this
+ * list covers every odd_* tool the adapter registers, so a new tool cannot slip past it.
+ */
+export const CHILD_DENY = [
   'subagent', 'subagent_fork', 'ask_user_question',
-  'odd_task_create', 'odd_task_read', 'odd_task_advance', 'odd_task_answer',
-  'odd_task_note', 'odd_task_archive', 'odd_dispatch',
+  'odd_init', 'odd_task_list', 'odd_task_create', 'odd_task_read', 'odd_task_advance', 'odd_task_answer',
+  'odd_task_note', 'odd_task_check', 'odd_task_unblock', 'odd_task_archive', 'odd_dispatch', 'odd_delegate',
+  'odd_skill_list', 'odd_skill_load', 'odd_memory_recall', 'odd_memory_capture',
 ]
 
+export const READONLY_DENY = [...MUTATION_TOOLS, ...CHILD_DENY]
+
 export const ROLE_DEFAULTS: RoleConfig = {
-  provider: 'spawn', readonly: true, include_diff: false, max_depth: 1, tool_deny: [], allow_shell: false, skills: [], memory: 'none',
+  provider: 'spawn', readonly: true, include_diff: false, max_depth: 1, tool_deny: [], allow_shell: false, skills: [], require_tests: false, memory: 'none',
 }
 
 /**
@@ -113,7 +125,7 @@ export const DEFAULT_SKILLS_PATHS = [
 export const DEFAULT_CONFIG: OddConfig = {
   version: 1,
   mode: 'manual',
-  limits: { max_review_loops: 3, max_step_retries: 2 },
+  limits: { max_review_loops: 3, max_step_retries: 2, delegate_over_files: 3 },
   workflows: {
     plan: ['grill', 'to-tickets'],
     feature: ['story', 'pair', 'code-review', 'verify', 'ship'],
@@ -125,6 +137,10 @@ export const DEFAULT_CONFIG: OddConfig = {
   dispatch: {
     'code-review': { ...ROLE_DEFAULTS, include_diff: true, skills: ['testing'] },
     verify: { ...ROLE_DEFAULTS, allow_shell: true },
+  },
+  delegate: {
+    implement: { ...ROLE_DEFAULTS, readonly: false, allow_shell: true, skills: ['tdd', 'testing'], require_tests: true },
+    explore: { ...ROLE_DEFAULTS, readonly: true, allow_shell: false },
   },
   phase_skills: {},
   diff_command: 'git diff HEAD',
@@ -138,6 +154,7 @@ mode: manual            # manual | auto
 limits:
   max_review_loops: 3   # pair <-> code-review iterations before the task is blocked
   max_step_retries: 2   # failed retries per phase before the task is blocked
+  delegate_over_files: 3 # a step touching more files than this goes to a subagent (0 = always delegate)
 workflows:
   plan: [grill, to-tickets]   # an idea becomes tickets; each ticket is a feature task
   feature: [story, pair, code-review, verify, ship]
@@ -176,6 +193,17 @@ dispatch:               # phases run in a clean-context subagent; others run inl
 bootstrap:
   agents_md: true       # managed ODD block in AGENTS.md: sessions in this project act as the orchestrator
   skip_presets: [odd]   # not added when the session runs these agent presets (their prompt already has it)
+delegate:               # units of work handed to a clean-context subagent without leaving the phase
+  implement:
+    provider: spawn
+    readonly: false     # may edit files and run commands; never commits, never touches the task file
+    allow_shell: true
+    require_tests: true # a "done" without test command and result is treated as failed
+    skills: [tdd, testing]
+    # verify_command: "" # orchestrator-run check after the child reports done (e.g. your test command)
+  explore:
+    provider: spawn
+    readonly: true      # reads and searches only; returns a compact answer with file:line references
 memory:                 # Engram integration (opt-in). The task md stays the source of truth.
   enabled: false
   server_name: engram   # must match serverName of the @deepseek-ai/dsh-mcp-client row
@@ -185,20 +213,28 @@ memory:                 # Engram integration (opt-in). The task md stays the sou
   recall_limit: 5
 `
 
-type RawConfig = Partial<Omit<OddConfig, 'dispatch' | 'memory' | 'bootstrap'>> & {
-  dispatch?: Record<string, Partial<RoleConfig> | null>
+type RawRoles = Record<string, Partial<RoleConfig> | null>
+type RawConfig = Partial<Omit<OddConfig, 'dispatch' | 'delegate' | 'memory' | 'bootstrap' | 'limits'>> & {
+  limits?: Partial<OddConfig['limits']>
+  dispatch?: RawRoles
+  delegate?: RawRoles
   memory?: Partial<MemoryConfig>
   bootstrap?: Partial<BootstrapConfig>
 }
 
 export function mergeConfig(user: RawConfig | null | undefined): OddConfig {
   const u = user ?? {}
-  const dispatch: Record<string, RoleConfig> = {}
-  const rawDispatch = { ...DEFAULT_CONFIG.dispatch, ...(u.dispatch ?? {}) } as Record<string, Partial<RoleConfig> | null>
-  for (const [phase, role] of Object.entries(rawDispatch)) {
-    if (role === null || role === undefined) continue
-    dispatch[phase] = { ...ROLE_DEFAULTS, ...(DEFAULT_CONFIG.dispatch[phase] ?? {}), ...role } as RoleConfig
+  /** A user entry overrides only the keys it mentions; null removes a role. */
+  const roles = (defaults: Record<string, RoleConfig>, user: RawRoles | undefined) => {
+    const out: Record<string, RoleConfig> = {}
+    for (const [key, role] of Object.entries({ ...defaults, ...(user ?? {}) } as RawRoles)) {
+      if (role === null || role === undefined) continue
+      out[key] = { ...ROLE_DEFAULTS, ...(defaults[key] ?? {}), ...role } as RoleConfig
+    }
+    return out
   }
+  const dispatch = roles(DEFAULT_CONFIG.dispatch, u.dispatch)
+  const delegate = roles(DEFAULT_CONFIG.delegate, u.delegate)
   const cfg: OddConfig = {
     ...DEFAULT_CONFIG,
     ...u,
@@ -206,6 +242,7 @@ export function mergeConfig(user: RawConfig | null | undefined): OddConfig {
     workflows: { ...DEFAULT_CONFIG.workflows, ...(u.workflows ?? {}) },
     review_loopback: { ...DEFAULT_CONFIG.review_loopback, ...(u.review_loopback ?? {}) },
     dispatch,
+    delegate,
     phase_skills: { ...DEFAULT_CONFIG.phase_skills, ...(u.phase_skills ?? {}) },
     memory: { ...DEFAULT_CONFIG.memory, ...(u.memory ?? {}) },
     bootstrap: { ...DEFAULT_CONFIG.bootstrap, ...(u.bootstrap ?? {}) },
@@ -233,15 +270,26 @@ export function validateConfig(cfg: OddConfig): void {
       if (!SKILL_PATH_TOKENS.includes(m[1]!)) throw new Error(`Unknown token {${m[1]}} in skills_paths (allowed: ${SKILL_PATH_TOKENS.join(', ')})`)
     }
   }
+  const checkRole = (where: string, role: RoleConfig) => {
+    if (!role.provider) throw new Error(`${where}.provider is required`)
+    if (!Number.isInteger(role.max_depth) || role.max_depth < 0) throw new Error(`${where}.max_depth must be a non-negative integer`)
+    if (role.memory !== 'none' && role.memory !== 'read') throw new Error(`${where}.memory must be "none" or "read"`)
+    if (typeof role.allow_shell !== 'boolean') throw new Error(`${where}.allow_shell must be true or false`)
+    if (typeof role.require_tests !== 'boolean') throw new Error(`${where}.require_tests must be true or false`)
+    if (!Array.isArray(role.skills) || role.skills.some((n) => typeof n !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(n))) {
+      throw new Error(`${where}.skills must be a list of skill names`)
+    }
+  }
   for (const [phase, role] of Object.entries(cfg.dispatch)) {
     if (!allPhases.has(phase)) throw new Error(`dispatch."${phase}" is not a phase of any workflow`)
-    if (!role.provider) throw new Error(`dispatch."${phase}".provider is required`)
-    if (!Number.isInteger(role.max_depth) || role.max_depth < 0) throw new Error(`dispatch."${phase}".max_depth must be a non-negative integer`)
-    if (role.memory !== 'none' && role.memory !== 'read') throw new Error(`dispatch."${phase}".memory must be "none" or "read"`)
-    if (typeof role.allow_shell !== 'boolean') throw new Error(`dispatch."${phase}".allow_shell must be true or false`)
-    if (!Array.isArray(role.skills) || role.skills.some((n) => typeof n !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(n))) {
-      throw new Error(`dispatch."${phase}".skills must be a list of skill names`)
-    }
+    checkRole(`dispatch."${phase}"`, role)
+  }
+  for (const [name, role] of Object.entries(cfg.delegate)) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error(`delegate."${name}" must be a skill-style name`)
+    checkRole(`delegate."${name}"`, role)
+  }
+  if (!Number.isInteger(cfg.limits.delegate_over_files) || cfg.limits.delegate_over_files < 0) {
+    throw new Error('limits.delegate_over_files must be an integer >= 0 (0 = always delegate)')
   }
   for (const [phase, skill] of Object.entries(cfg.phase_skills)) {
     if (!allPhases.has(phase)) throw new Error(`phase_skills."${phase}" is not a phase of any workflow`)
@@ -266,7 +314,8 @@ export function skillFor(cfg: OddConfig, phase: string): string {
 /** Tools to hide from the child of this role (before intersecting with registered tools). */
 export function effectiveDeny(role: RoleConfig, memoryServer = 'engram'): string[] {
   return [...new Set([
-    ...(role.readonly ? READONLY_DENY.filter((n) => !(role.allow_shell && SHELL_TOOLS.includes(n))) : []),
+    ...CHILD_DENY,
+    ...(role.readonly ? MUTATION_TOOLS.filter((n) => !(role.allow_shell && SHELL_TOOLS.includes(n))) : []),
     ...role.tool_deny,
     ...memoryDeny(memoryServer, role.memory),
   ])]

@@ -3,7 +3,7 @@
 Organic-Driven Development orchestrator for DeepSeek Harness.
 **The markdown task file is the source of truth.** Agents are temporary executors.
 
-## Status: v0.5 (production skills, plan tasks, dependencies), targeting dsh 0.2.2-rc.5
+## Status: v0.6 (context budget: delegation to subagents), targeting dsh 0.2.2-rc.5
 
 The orchestrator runs in the main agent. It reads and writes `.odd/tasks/<name>.md`
 through `odd_task_*` tools, guided by the `odd-orchestrator` skill. Phases listed under
@@ -75,7 +75,9 @@ refactor  refactor -> code-review -> ship
 | `code-review` | subagent, read-only | judges the diff against criteria and out-of-scope; `testing` is embedded in its packet |
 | `verify` | subagent, may run commands | runs the software and collects evidence per criterion; never edits |
 | `ship` | inline | readiness from the task file, commit and PR proposals; never commits, pushes or opens the PR |
-| `tdd`, `testing` | loaded by other skills | the shared TDD discipline and the test-quality standards |
+| `tdd`, `testing` | loaded by other skills | the shared TDD discipline (including the context-budget rules) and the test-quality standards |
+| `implement` | delegated subagent, may edit and run | executes ONE work order test-first and reports files, test evidence and decisions; never commits |
+| `explore` | delegated subagent, read-only | answers one question about the code with `path:line` references, compactly |
 | `odd-orchestrator` | loaded by the agent | the protocol: routing, phases, sections, dependencies |
 
 How the pieces connect:
@@ -117,6 +119,42 @@ the 10-15 cap with later phases as one-line themes (section `Backlog`) are slici
 
 Acceptance scenarios to run by hand against a real session: `evals/scenarios.md`.
 
+## Context budget (v0.6)
+
+The orchestrator's context window carries the whole conversation, and all the phases of a task run in one session. Until
+v0.5 only `code-review` and `verify` ran in subagents, so `pair`, `fix` and `refactor` (where files are read, edited and
+tests run) piled everything into the orchestrator's window. Now:
+
+- **`odd_delegate` hands ONE unit of work to a clean-context subagent without leaving the phase.** Role `implement` edits
+  files and runs commands, test first; role `explore` is read-only and answers a question with `path:line` references. It
+  never advances the workflow: the orchestrator reads the report, shows you what changed and decides the next order, so
+  you remain the navigator. (`odd_dispatch` is different: it runs a whole phase and advances.)
+- **When:** the header of `odd_task_read` states the rule. Delegate when a step touches more than
+  `limits.delegate_over_files` files (default 3; `0` = always delegate) or when understanding the code means reading more
+  than 3. Small steps stay inline. The rules live once, in `tdd`; `pair`, `fix` and `refactor` load it.
+- **A delegated result is not a verified result.** The orchestrator does not take the child's word:
+  - a `done` without `tests_command` and `tests_result` counts as failed (`require_tests`);
+  - an optional `verify_command` (for example your test command) is run by the orchestrator, and its exit code overrides the child;
+  - `git` is checked afterwards: a moved `HEAD` (the child committed against the rule) and the real list of changed paths are reported;
+  - a read-only role that leaves new changes in the workspace is flagged.
+- **A delegated step gives up the "approve the tests before the code" pause**, because the child writes both. Order
+  "tests only" first when you want that review, then a second order for the green step.
+- **Smaller re-reads.** `odd_task_read` returns a brief view by default (no Log, Handoffs, Reviews, Verification, Delivery
+  or Memory, and only the last 15 lines of Evidence); `view: "full"` returns everything.
+- **Phase boundaries are safe checkpoints.** All state is in the task file, so after each phase the tool reminds you that
+  you can `/compact` or open a new session and `/odd-resume <task>`.
+
+Honest limits. Subagents do not lower the TOTAL tokens (each one reads again what it needs); they keep the orchestrator's
+window from degrading. Delegation is a policy the skills teach, enforced by the guards above, not something the plugin can
+force on a model. "Never commit" and "read-only" are tool hiding plus instructions plus the git check, not a sandbox.
+
+Security fix in this version: the list of tools hidden from every subagent (`CHILD_DENY`) had not been updated when
+`odd_task_check` and `odd_task_unblock` were added, so a read-only reviewer could have called them. A test now fails if any
+`odd_*` tool is missing from that list.
+
+Upgrading: nothing to migrate. An older `.odd/config.yml` simply gets the `delegate:` roles and the threshold from the
+defaults. To tune them, add `limits.delegate_over_files` and a `delegate:` block (see a fresh `/odd-init`).
+
 ## Layout it creates (`/odd-init`)
 
 ```
@@ -132,7 +170,7 @@ Acceptance scenarios to run by hand against a real session: `evals/scenarios.md`
 
 Commands: `/odd-init`, `/odd-status`, `/odd-resume <task>`, `/odd-skills [check]`, `/odd-memory`.
 Tools: `odd_task_create`, `odd_task_read`, `odd_task_advance`, `odd_task_answer`,
-`odd_task_note` (append or replace), `odd_task_check`, `odd_task_unblock`, `odd_task_archive`, `odd_dispatch`,
+`odd_task_note` (append or replace), `odd_task_check`, `odd_delegate`, `odd_task_unblock`, `odd_task_archive`, `odd_dispatch`,
 `odd_skill_list`, `odd_skill_load`, `odd_memory_recall`, `odd_memory_capture`, `odd_init`, `odd_task_list`.
 
 `/odd-resume <task>` now steers the agent into resuming (read `odd-orchestrator`, then the task file).

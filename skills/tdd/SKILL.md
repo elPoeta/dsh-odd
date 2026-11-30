@@ -26,6 +26,16 @@ Use it for behavior a test can observe. Not worth forcing, and you say so instea
 3. Run the full suite once for a **baseline** and record it with `odd_task_note` (section "Evidence"): exact command, passing and failing counts, and the tests that already fail. Pre-existing failures are not part of this work: list them, do not touch them.
 4. No test infrastructure: propose the smallest setup as part of the first cycle and wait for my approval. Never install dependencies without asking.
 
+## Context budget: delegate, do not accumulate
+
+The orchestrator's context window is the scarce resource and carries the whole conversation. The header of `odd_task_read` states the threshold (`limits.delegate_over_files`, 3 by default).
+
+- **Exploring.** When answering a question about the code means reading more than 3 files, delegate it: `odd_delegate`, role `explore`, the question as the order. Use the answer; do not re-read those files yourself.
+- **Implementing.** When a step will touch more files than the threshold, or you have already read or edited that many in this phase, delegate it: `odd_delegate`, role `implement`. Write a self-contained order: the test or tests from the list, the acceptance criterion, the files you already know, the test command and any constraint. One cycle per order unless I said "do N". Write "tests only" when I want to approve the tests before the code.
+- Small steps stay inline: faster, and the navigator loop stays tight.
+- **A delegated result is not a verified result.** Read the report and its warnings, run the targeted test yourself when it matters, then show me what changed (test names, files, red and green evidence) and wait for my go-ahead. Tick Test list items only after you saw them pass.
+- If the report is `needs_input`, ask me, then delegate again with my answer inside the order and record it under "Decisions".
+
 ## The test list
 
 From the acceptance criteria, propose the list: **names only, not written yet**, in English, each saying *where* it is tested (the highest practical level: endpoint, service, component, CLI command). Criteria that cannot be tested well are marked `(manual)`.
