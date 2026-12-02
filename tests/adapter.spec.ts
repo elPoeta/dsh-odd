@@ -67,11 +67,11 @@ describe('registration (verified shapes)', () => {
     registerAll(f.ctx, { cwd, rootDir: '.odd' })
     expect([...f.commands.keys()].sort()).toEqual(['odd-init', 'odd-memory', 'odd-resume', 'odd-skills', 'odd-status'])
     expect([...f.tools.keys()].sort()).toEqual([
-      'odd_delegate', 'odd_dispatch', 'odd_init', 'odd_memory_capture', 'odd_memory_recall', 'odd_skill_list', 'odd_skill_load',
+      'odd_commit', 'odd_delegate', 'odd_dispatch', 'odd_init', 'odd_memory_capture', 'odd_memory_recall', 'odd_skill_list', 'odd_skill_load',
       'odd_task_advance', 'odd_task_answer', 'odd_task_archive', 'odd_task_check', 'odd_task_create', 'odd_task_list',
       'odd_task_note', 'odd_task_read', 'odd_task_unblock',
     ])
-    expect(f.labels).toHaveLength(21)
+    expect(f.labels).toHaveLength(22)
     expect(f.commands.get('odd-resume').input).toEqual({ hint: '<task-name>' })
   })
 

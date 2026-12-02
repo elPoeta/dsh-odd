@@ -127,7 +127,7 @@ export function sectionNames(body: string): string[] {
 export const KNOWN_SECTIONS = [
   'Goal', 'Plan', 'Next step', 'Backlog', 'Story', 'Acceptance criteria', 'Implementation plan', 'Out of scope',
   'Suggestions', 'Tickets', 'Test list', 'Root cause', 'Decisions', 'Answers', 'Lessons', 'Handoffs', 'Reviews',
-  'Verification', 'Delivery', 'Log', 'Open questions', 'Evidence', 'Memory',
+  'Verification', 'Delivery', 'Commits', 'Log', 'Open questions', 'Evidence', 'Memory',
 ]
 
 function join({ pre, sections }: Split): string {

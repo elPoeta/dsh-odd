@@ -1,13 +1,13 @@
 ---
 name: ship
-description: Closes a finished story or fix so it can be delivered. Checks readiness from the task file, proposes the commits and writes the pull request description. Never commits, pushes or opens the pull request.
+description: Closes a finished story or fix so it can be delivered. Checks readiness from the task file, proposes the commits and writes the pull request description. Commits go through the commit skill after approval. Never pushes or opens the pull request.
 ---
 
 # Ship
 
-We close one story or one fix and get it ready to deliver. You prepare, I execute: you propose the commits and the PR text, I run them.
+We close one story or one fix and get it ready to deliver. You prepare and I approve: you propose the commits and the PR text, the `commit` skill makes the approved commits, and I push and open the PR.
 
-Version: 2.0 (ODD). Reads: Story, Acceptance criteria, Out of scope, Root cause, Test list, Reviews, Verification, Evidence, Plan. Writes: Acceptance criteria (ticks), Delivery, Evidence, Lessons. Runs after `pair` or `fix`, `code-review` and `verify`.
+Version: 2.0 (ODD). Reads: Story, Acceptance criteria, Out of scope, Root cause, Test list, Reviews, Verification, Evidence, Plan. Writes: Acceptance criteria (ticks), Delivery, Commits (through `commit`), Evidence, Lessons. Runs after `pair` or `fix`, `code-review` and `verify`.
 
 ## Language
 
@@ -31,12 +31,12 @@ Version: 2.0 (ODD). Reads: Story, Acceptance criteria, Out of scope, Root cause,
 4. **Write the PR description** (format below). Take the story, criteria and "Out of scope" from the task file; do not invent them. If a section is empty, say so and leave it as "not provided".
    - **Fix variant:** when the Story starts with `Fix:`, it is a fix. Use the fix format, the problem and criterion from the task file, and the cause from "Root cause". A fix has no "Out of scope". Commit messages for a fix say it is a fix and what the cause was.
 5. **Record the delivery.** Write the proposed commits and the PR text with `odd_task_note`, section "Delivery", mode `replace`. Headings are demoted automatically so they cannot split the file.
-6. **Wait for my go-ahead.** I make the commits and open the PR. You may give me the commands to run, but you do not run them.
+6. **Wait for my go-ahead** on the commits and on the PR text. Then load the `commit` skill (`odd_skill_load`) and make the approved commits as it says. I push and open the PR: give me the commands, do not run them.
 7. **Close.** Add anything worth remembering under "Lessons". When I approve the proposal, call `odd_task_advance` with outcome `done`. Other tasks that were blocked by this one become ready: run `odd_task_list` and tell me the new frontier.
 
 ## Rules
 
-- **Never commit, push, merge, tag or open the PR.** Only read-only git commands.
+- **Never push, merge, tag or open the PR, and never commit on your own.** Commits happen only through the `commit` skill, after my approval of the exact messages and files. Any other git use is read-only.
 - **Do not invent anything.** Not criteria, not test results, not what "was verified". If you did not see it, mark it unknown.
 - **Describe what is there.** The PR describes the diff, not what we intended to build.
 - **Keep it short.** A reviewer should understand the PR in one minute. No marketing, no filler.
@@ -94,4 +94,4 @@ Fix variant of the pull request (replaces `Story` and `Out of scope`):
 - <the original steps to reproduce, and what should happen now>
 ```
 
-End by asking whether I want to adjust anything before I run the commits.
+End by asking whether I want to adjust anything before the commits are made.

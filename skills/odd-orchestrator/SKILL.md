@@ -34,7 +34,7 @@ When unsure, ask the human which one it is. Quick questions and tiny edits do no
    - `mode=inline`: continue with step 1.
    - If the header says `skill=MISSING`, do not improvise and do NOT call `odd_task_advance`: a gap in the tooling is not a result of the phase and must not change the task state. Tell the human which skill is missing and where it can live (`.odd/skills/<name>/SKILL.md`, `~/.agents/skills/`, or map one of their own skills with `phase_skills` in `.odd/config.yml`), then stop.
 1. Load the phase instructions with `odd_skill_load` (the exact name from the header) and follow them. Use `odd_skill_load`, not the native skill tool: it applies ODD precedence (project skills override global ones) and can see `.odd/skills`.
-2. Record as you go with `odd_task_note`. Sections: Goal, Backlog, Story, Acceptance criteria, Implementation plan, Out of scope, Suggestions, Tickets, Test list, Root cause, Decisions, Answers, Lessons, Reviews, Verification, Delivery, Evidence, Open questions. Mode `append` adds a line; mode `replace` rewrites a section (use it for the structured ones). Tick checklist items with `odd_task_check`. Headings inside notes are demoted automatically.
+2. Record as you go with `odd_task_note`. Sections: Goal, Backlog, Story, Acceptance criteria, Implementation plan, Out of scope, Suggestions, Tickets, Test list, Root cause, Decisions, Answers, Lessons, Reviews, Verification, Delivery, Commits, Evidence, Open questions. Mode `append` adds a line; mode `replace` rewrites a section (use it for the structured ones). Tick checklist items with `odd_task_check`. Headings inside notes are demoted automatically.
 3. Never claim tests pass without running them yourself and recording the exact command and result under Evidence.
 4. Interactive phases (grill, to-tickets, story, pair, fix, refactor, ship): ask the human directly in the conversation and wait. Use `needs_input` only when you must stop now and the answer will come in a later session.
 5. Close the phase with `odd_task_advance`:
@@ -58,7 +58,7 @@ Your context window carries the whole conversation, so spend it on decisions, no
 ## Rules
 
 - If the status is `blocked`, stop and tell the human why. Do not work around the circuit breaker.
-- Do not commit or push unless the human asks.
+- Never push. Commit only through the `commit` skill (the `odd_commit` tool), in the ship phase, after the human approved the exact messages and files.
 - A subagent (dispatched or delegated) never writes the task file and cannot see it; only you record results.
 - Do not edit the task file by hand; use the `odd_task_*` tools (they lock, validate and keep the structure intact).
 

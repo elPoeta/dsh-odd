@@ -3,7 +3,7 @@
 Organic-Driven Development orchestrator for DeepSeek Harness.
 **The markdown task file is the source of truth.** Agents are temporary executors.
 
-## Status: v0.6 (context budget: delegation to subagents), targeting dsh 0.2.2-rc.5
+## Status: v0.7 (guarded commits), targeting dsh 0.2.2-rc.5
 
 The orchestrator runs in the main agent. It reads and writes `.odd/tasks/<name>.md`
 through `odd_task_*` tools, guided by the `odd-orchestrator` skill. Phases listed under
@@ -74,7 +74,8 @@ refactor  refactor -> code-review -> ship
 | `refactor` | inline | characterization tests first, small behavior-preserving steps, suite equal to baseline |
 | `code-review` | subagent, read-only | judges the diff against criteria and out-of-scope; `testing` is embedded in its packet |
 | `verify` | subagent, may run commands | runs the software and collects evidence per criterion; never edits |
-| `ship` | inline | readiness from the task file, commit and PR proposals; never commits, pushes or opens the PR |
+| `ship` | inline | readiness from the task file, commit and PR proposals; hands the approved commits to `commit`; never pushes or opens the PR |
+| `commit` | inline, loaded by `ship` | makes the commits after YOU approve the exact messages and files; through `odd_commit`; never pushes, never skips hooks |
 | `tdd`, `testing` | loaded by other skills | the shared TDD discipline (including the context-budget rules) and the test-quality standards |
 | `implement` | delegated subagent, may edit and run | executes ONE work order test-first and reports files, test evidence and decisions; never commits |
 | `explore` | delegated subagent, read-only | answers one question about the code with `path:line` references, compactly |
@@ -118,6 +119,41 @@ the 10-15 cap with later phases as one-line themes (section `Backlog`) are slici
 `.odd/config.yml` still lists `backlog` under `workflows.plan`, change it to `[grill, to-tickets]`.
 
 Acceptance scenarios to run by hand against a real session: `evals/scenarios.md`.
+
+## Commits (v0.7)
+
+Every other skill still says "never commit". Commits happen in exactly one place: the `commit` skill, which `ship` loads
+after you approve the commit and PR proposals.
+
+1. The agent shows the plan: the commits in order, each with its **exact message and exact file list**.
+2. **You approve that plan in the conversation.** A changed plan needs a new approval.
+3. For each commit the agent calls `odd_commit`. It never runs `git add` or `git commit` itself.
+
+`odd_commit` is a tool, not just instructions, so the critical rules hold even if the agent is wrong:
+
+| Guard | Behavior |
+|---|---|
+| Phase | only while the task is in `commit.phases` (default `ship`); a `pair` task cannot commit |
+| Branch | refuses `commit.protected_branches` (default `main`, `master`) and a detached HEAD |
+| Files | stages exactly the listed files, taken from `git status` (no directories, no `..`, no absolute paths, no options) |
+| Already staged | refuses if anything else is staged, so nothing sneaks into the commit |
+| Secrets | refuses `commit.deny_globs` (`.env`, `*.pem`, `*.key`, `id_rsa*`, `credentials.json`, ...); `*.example`, `*.sample`, `*.template` are exempt |
+| Message | non-empty, subject at most `commit.max_subject` (72) characters |
+| Hooks | always run, never `--no-verify`; if one rejects the commit nothing is committed and the files are unstaged again |
+| Shell | git runs through `execFile` with an argument array, so a message like `"; rm -rf ~` or `$(...)` is just text |
+| Scope | commit only: no push, merge, tag, amend, rebase, reset or stash |
+| Trace | each commit is appended to the `Commits` section of the task file |
+| Subagents | `odd_commit` is hidden from every subagent |
+
+Things to know:
+
+- ODD notes each commit in the task file, so `.odd/tasks/<task>.md` is always modified after a commit (the hash cannot be in
+  the commit that records it). The result says so. If your project tracks `.odd/`, make one last commit for it; if not, leave it.
+- The main agent still has `bash`. The skills forbid `git commit` and the guards only apply to `odd_commit`; a model that
+  ignores the instructions could still run git itself. If you want that closed, restrict `bash` for the session in your DSH
+  tool settings; ODD cannot do it for you.
+- If your git is configured to sign commits with a passphrase prompt, the commit can hang until the 10 minute timeout.
+- Tests for this run against real git repositories and real hooks (they are skipped if `git` is not installed).
 
 ## Context budget (v0.6)
 
@@ -170,7 +206,7 @@ defaults. To tune them, add `limits.delegate_over_files` and a `delegate:` block
 
 Commands: `/odd-init`, `/odd-status`, `/odd-resume <task>`, `/odd-skills [check]`, `/odd-memory`.
 Tools: `odd_task_create`, `odd_task_read`, `odd_task_advance`, `odd_task_answer`,
-`odd_task_note` (append or replace), `odd_task_check`, `odd_delegate`, `odd_task_unblock`, `odd_task_archive`, `odd_dispatch`,
+`odd_task_note` (append or replace), `odd_task_check`, `odd_delegate`, `odd_commit`, `odd_task_unblock`, `odd_task_archive`, `odd_dispatch`,
 `odd_skill_list`, `odd_skill_load`, `odd_memory_recall`, `odd_memory_capture`, `odd_init`, `odd_task_list`.
 
 `/odd-resume <task>` now steers the agent into resuming (read `odd-orchestrator`, then the task file).

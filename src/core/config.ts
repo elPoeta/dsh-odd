@@ -47,6 +47,18 @@ export interface MemoryConfig {
   recall_limit: number
 }
 
+/** Guards of odd_commit. The human still approves each commit; these hold even if the agent is wrong. */
+export interface CommitConfig {
+  /** Commits are only allowed while the task is in one of these phases. */
+  phases: string[]
+  /** Never commit on these branches (the human creates a branch first). */
+  protected_branches: string[]
+  /** Longest allowed subject line. */
+  max_subject: number
+  /** File name globs that are never staged (secrets and credentials). *.example, *.sample, *.template are exempt. */
+  deny_globs: string[]
+}
+
 export interface BootstrapConfig {
   /** Keep a managed ODD block in the project's AGENTS.md so every session acts as the orchestrator. */
   agents_md: boolean
@@ -78,6 +90,7 @@ export interface OddConfig {
   diff_command: string
   memory: MemoryConfig
   bootstrap: BootstrapConfig
+  commit: CommitConfig
 }
 
 /**
@@ -99,7 +112,7 @@ export const MUTATION_TOOLS = ['write', 'edit', 'apply_patch', 'str_replace_edit
 export const CHILD_DENY = [
   'subagent', 'subagent_fork', 'ask_user_question',
   'odd_init', 'odd_task_list', 'odd_task_create', 'odd_task_read', 'odd_task_advance', 'odd_task_answer',
-  'odd_task_note', 'odd_task_check', 'odd_task_unblock', 'odd_task_archive', 'odd_dispatch', 'odd_delegate',
+  'odd_task_note', 'odd_task_check', 'odd_task_unblock', 'odd_task_archive', 'odd_dispatch', 'odd_delegate', 'odd_commit',
   'odd_skill_list', 'odd_skill_load', 'odd_memory_recall', 'odd_memory_capture',
 ]
 
@@ -146,6 +159,12 @@ export const DEFAULT_CONFIG: OddConfig = {
   diff_command: 'git diff HEAD',
   memory: { enabled: false, server_name: 'engram', scope: 'project', max_item_chars: 1500, recall_limit: 5 },
   bootstrap: { agents_md: true, skip_presets: ['odd'] },
+  commit: {
+    phases: ['ship'],
+    protected_branches: ['main', 'master'],
+    max_subject: 72,
+    deny_globs: ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', '*.keystore', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'credentials.json', 'service-account*.json', '.npmrc', '.pypirc', '.netrc'],
+  },
 }
 
 export const DEFAULT_CONFIG_YAML = `# ODD configuration. Markdown task files are the source of truth.
@@ -190,6 +209,11 @@ dispatch:               # phases run in a clean-context subagent; others run inl
     allow_shell: true   # ...but it may run commands to observe behavior (curl, the app, the CLI)
     include_diff: false # it judges behavior, not the diff
   # to disable: set a phase to null, e.g.  code-review: null
+commit:                 # odd_commit, used by the commit skill after YOU approve the exact messages and files
+  phases: [ship]        # commits are only allowed while the task is in these phases
+  protected_branches: [main, master]
+  max_subject: 72
+  deny_globs: ['.env', '.env.*', '*.pem', '*.key', '*.p12', '*.pfx', '*.keystore', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', 'credentials.json', 'service-account*.json', '.npmrc', '.pypirc', '.netrc']
 bootstrap:
   agents_md: true       # managed ODD block in AGENTS.md: sessions in this project act as the orchestrator
   skip_presets: [odd]   # not added when the session runs these agent presets (their prompt already has it)
@@ -214,12 +238,13 @@ memory:                 # Engram integration (opt-in). The task md stays the sou
 `
 
 type RawRoles = Record<string, Partial<RoleConfig> | null>
-type RawConfig = Partial<Omit<OddConfig, 'dispatch' | 'delegate' | 'memory' | 'bootstrap' | 'limits'>> & {
+type RawConfig = Partial<Omit<OddConfig, 'dispatch' | 'delegate' | 'memory' | 'bootstrap' | 'limits' | 'commit'>> & {
   limits?: Partial<OddConfig['limits']>
   dispatch?: RawRoles
   delegate?: RawRoles
   memory?: Partial<MemoryConfig>
   bootstrap?: Partial<BootstrapConfig>
+  commit?: Partial<CommitConfig>
 }
 
 export function mergeConfig(user: RawConfig | null | undefined): OddConfig {
@@ -246,6 +271,7 @@ export function mergeConfig(user: RawConfig | null | undefined): OddConfig {
     phase_skills: { ...DEFAULT_CONFIG.phase_skills, ...(u.phase_skills ?? {}) },
     memory: { ...DEFAULT_CONFIG.memory, ...(u.memory ?? {}) },
     bootstrap: { ...DEFAULT_CONFIG.bootstrap, ...(u.bootstrap ?? {}) },
+    commit: { ...DEFAULT_CONFIG.commit, ...(u.commit ?? {}) },
   }
   validateConfig(cfg)
   return cfg
@@ -295,6 +321,12 @@ export function validateConfig(cfg: OddConfig): void {
     if (!allPhases.has(phase)) throw new Error(`phase_skills."${phase}" is not a phase of any workflow`)
     if (typeof skill !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(skill)) throw new Error(`phase_skills."${phase}" must be a skill name (lowercase letters, digits, hyphens)`)
   }
+  const c = cfg.commit
+  const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string' && x.length > 0)
+  if (!strings(c.phases) || c.phases.some((p) => !allPhases.has(p))) throw new Error('commit.phases must be a list of workflow phases')
+  if (!strings(c.protected_branches)) throw new Error('commit.protected_branches must be a list of branch names')
+  if (!strings(c.deny_globs)) throw new Error('commit.deny_globs must be a list of file name globs')
+  if (!Number.isInteger(c.max_subject) || c.max_subject < 20 || c.max_subject > 200) throw new Error('commit.max_subject must be an integer between 20 and 200')
   if (typeof cfg.bootstrap.agents_md !== 'boolean') throw new Error('bootstrap.agents_md must be true or false')
   if (!Array.isArray(cfg.bootstrap.skip_presets) || cfg.bootstrap.skip_presets.some((p) => typeof p !== 'string')) {
     throw new Error('bootstrap.skip_presets must be a list of preset ids')

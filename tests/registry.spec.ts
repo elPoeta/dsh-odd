@@ -198,7 +198,7 @@ describe('builtin phase skills (defaults that your own skills override)', () => 
     const reg = await scan(DEFAULT_CONFIG, { builtinDirs: [builtin] })
     const r = checkRegistry(reg, DEFAULT_CONFIG)
     expect(r.issues).toEqual([])
-    for (const phase of ['grill', 'to-tickets', 'story', 'pair', 'fix', 'refactor', 'code-review', 'verify', 'ship', 'tdd', 'testing']) {
+    for (const phase of ['grill', 'to-tickets', 'story', 'pair', 'fix', 'refactor', 'code-review', 'verify', 'ship', 'tdd', 'testing', 'commit']) {
       expect(resolveSkill(reg, phase), phase).toMatchObject({ valid: true, source: 'builtin' })
     }
   })
@@ -214,7 +214,8 @@ describe('builtin phase skills (defaults that your own skills override)', () => 
   it('encode the rules that matter: evidence, no commit, read-only review contract', async () => {
     const text = async (n: string) => (await loadResolvedSkill(proj, DEFAULT_CONFIG, n, { env, home, builtinDirs: [builtin] })).text
     expect(await text('tdd')).toMatch(/Never write "tests pass" without having run them/)
-    expect(await text('ship')).toMatch(/Never commit, push, merge/)
+    expect(await text('ship')).toMatch(/Never push, merge, tag or open the PR, and never commit on your own/)
+    expect(await text('commit')).toMatch(/Only `odd_commit` makes commits/)
     const review = await text('code-review')
     expect(review).toMatch(/verdict/)
     expect(review).toMatch(/\[blocker\|major\|minor\|nit\]/)

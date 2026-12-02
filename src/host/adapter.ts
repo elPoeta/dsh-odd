@@ -12,6 +12,7 @@
  * The project is resolved PER CALL from the calling agent's session cwd
  * (agent.session.header.cwd), so state always lands in the project the session works in.
  */
+import { CommitError, commitForTask, formatCommit } from '../core/commit'
 import { defaultExec } from '../core/exec'
 import { delegateWork, dispatchPhase, formatDelegateReport, formatReport, phaseMode } from '../core/dispatch'
 import {
@@ -217,6 +218,14 @@ export function registerAll(ctx: AnyCtx, opts: AdapterOptions): void {
       const client = createSubagentClient(ctx, exec.agent)
       const report = await delegateWork({ client, exec: defaultExec, builtinDirs }, cwd, a.name!, a.role!, a.order!, exec.signal ?? new AbortController().signal, rootDir)
       return formatDelegateReport(report)
+    })
+
+  tool('odd_commit', 'Make ONE commit of a finished task, only in the ship phase and only after the human approved the exact message and files. Stages exactly the listed files (one path per line, relative to the repo root, files not directories), runs the project hooks, never pushes, never skips hooks, refuses protected branches, secret-like files and files already staged for something else, and records the commit in the task file. Use the commit skill; do not run git add or git commit yourself.',
+    { name: str, message: str, paths: str }, ['name', 'message', 'paths'],
+    async (a, _e, cwd) => {
+      await assertNotBlocked(cwd, a.name!)
+      try { return formatCommit(await commitForTask(cwd, a.name!, { message: a.message!, paths: a.paths! }, rootDir)) }
+      catch (e) { if (e instanceof CommitError) throw new Error(`odd_commit refused: ${e.message}`); throw e }
     })
 
   tool('odd_task_advance', 'Record a phase result and move the workflow forward (applies circuit breakers).',

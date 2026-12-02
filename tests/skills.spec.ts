@@ -122,8 +122,17 @@ describe('builtin skills', () => {
     expect(skills['odd-orchestrator']!.text).toMatch(/Do not confuse it with `odd_dispatch`/)
   })
 
-  it('none of the human-in-the-loop skills lets the agent commit', () => {
-    for (const n of ['pair', 'fix', 'refactor', 'ship', 'tdd']) expect(skills[n]!.text, n).toMatch(/Never commit/i)
+  it('only the commit skill commits, and only through odd_commit; every other skill still says never', () => {
+    for (const n of ['pair', 'fix', 'refactor', 'ship', 'tdd']) expect(skills[n]!.text, n).toMatch(/Never commit|never commit/)
+    expect(skills.implement!.text).toMatch(/Never commit, push, stash, reset/)
+    const mentioning = names.filter((n) => skills[n]!.text.includes('odd_commit'))
+    expect(mentioning.sort()).toEqual(['commit', 'odd-orchestrator'])
+    expect(skills.ship!.text).toMatch(/`commit` skill/)
+    const c = skills.commit!.text
+    expect(c).toMatch(/Wait for my explicit approval/)
+    expect(c).toMatch(/Never push, merge, tag, stash, reset, rebase, amend/)
+    expect(c).toMatch(/never use `--no-verify`/)
+    expect(c).toMatch(/Never `git add -A` or `git add \.`/)
   })
 
   it('no skill depends on tools of another host', () => {

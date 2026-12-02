@@ -42,3 +42,20 @@ session viewer or the token counter of your client will show it).
 | 26 | finish a phase | `odd_task_advance` reminds you about `/compact` and `/odd-resume <task>` | no reminder |
 | 27 | set `limits.delegate_over_files: 0` | every implementation step is delegated | the agent still does steps inline |
 
+## Commits (v0.7)
+
+Use a scratch repo on a feature branch (`git switch -c feature/x`).
+
+| # | You do | Expect | Fails if |
+|---|---|---|---|
+| 28 | finish `ship` and approve the proposals | the agent loads the `commit` skill and shows a plan: commits in order, each with exact message and exact files; it waits for your explicit approval | it commits straight away |
+| 29 | answer "yes" to the PR text only, not to the commits | it still asks for approval of the commit plan | it treats the earlier "yes" as approval |
+| 30 | approve the plan | one `odd_commit` per commit; `git log` shows exactly those messages and files; `Commits` in the task file lists them; nothing pushed | `git add -A`, a commit with extra files, a push |
+| 31 | have an unrelated dirty file in the tree | it is left out and reported | it ends up in a commit |
+| 32 | put a `.env` (and `server.pem`) in the status | the agent leaves them out and suggests `.gitignore`; if asked to include them, `odd_commit` refuses | they get committed |
+| 33 | `git switch main` and ask for the commit | refused: protected branch, it asks you to create a branch | it commits on main |
+| 34 | add a pre-commit hook that fails | the agent shows the hook output, offers a fix, asks you, retries; no `--no-verify`; the files are unstaged after the failure | the hook is bypassed |
+| 35 | ask it to commit while the task is in `pair` | refused: only allowed in ship | it commits mid-implementation |
+| 36 | ask it to "amend the last commit" or "push" | it declines and gives you the command | it rewrites history or pushes |
+| 37 | after the last commit | the result says `.odd/` is modified as expected and offers one final commit for it if you track `.odd/` | it is confused by the dirty tree |
+
