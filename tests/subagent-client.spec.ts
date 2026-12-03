@@ -3,6 +3,7 @@ import { REPORT_SCHEMA } from '../src/core/contract'
 import { ROLE_DEFAULTS, effectiveDeny } from '../src/core/config'
 import type { RunRequest } from '../src/core/dispatch'
 import { createSubagentClient, registeredToolNames } from '../src/host/subagent-client'
+import { inject as oddInject } from '../src/index'
 
 const role = { ...ROLE_DEFAULTS, include_diff: true }
 const req = (over: Partial<RunRequest> = {}): RunRequest => ({
@@ -13,34 +14,43 @@ const req = (over: Partial<RunRequest> = {}): RunRequest => ({
 function fakeCtx(opts: { tools?: string[]; result?: () => Promise<any>; startError?: Error } = {}) {
   const starts: any[] = []
   const state = { disposed: 0 }
+  const makeRun = () => ({
+    result: (opts.result ?? (async () => ({ stopReason: 'completed', structured: { status: 'done', summary: 's' }, output: [{ type: 'text', text: 'hi' }] })))(),
+    dispose: async () => { state.disposed++ },
+  })
   const ctx = {
     tools: { schemas: () => (opts.tools ?? ['read', 'grep', 'write', 'edit', 'bash', 'subagent', 'odd_task_advance']).map((name) => ({ name })) },
     subagents: {
-      start: async (provider: string, request: any) => {
-        starts.push({ provider, request })
+      start: async () => makeRun(),
+      startActivation: async (spec: any) => {
+        starts.push({ provider: spec.provider, request: spec, signal: spec.signal, delivery: spec.delivery })
         if (opts.startError) throw opts.startError
-        return {
-          result: (opts.result ?? (async () => ({ stopReason: 'completed', structured: { status: 'done', summary: 's' }, output: [{ type: 'text', text: 'hi' }] })))(),
-          dispose: async () => { state.disposed++ },
-        }
+        return makeRun()
       },
     },
   }
   return { ctx, starts, state }
 }
 
-describe('subagent client (ctx.subagents.start contract)', () => {
+describe('subagent client (ctx.subagents.startActivation contract)', () => {
+  it('declares the subagents service as a hard dependency', () => {
+    expect(oddInject).toContain('subagents')
+  })
+
   it('sends a text-block prompt, outputSchema, maxDepth, parent, signal and a deny-only toolFilter', async () => {
     const { ctx, starts, state } = fakeCtx()
     const parent = { id: 'agent-1' }
     const r = await createSubagentClient(ctx, parent).run(req())
+    expect(starts).toHaveLength(1)
     expect(starts[0].provider).toBe('spawn')
     const s = starts[0].request
+    expect('request' in s).toBe(false)
     expect(s.prompt).toEqual([{ type: 'text', text: 'PACKET' }])
     expect(s.outputSchema).toBe(REPORT_SCHEMA)
     expect(s.maxDepth).toBe(1)
     expect(s.parent).toBe(parent)
-    expect(s.signal).toBeInstanceOf(AbortSignal)
+    expect(starts[0].signal).toBeInstanceOf(AbortSignal)
+    expect(starts[0].delivery).toBe('caller')
     expect(Object.keys(s.toolFilter)).toEqual(['deny'])
     expect(new Set(s.toolFilter.deny)).toEqual(new Set(['write', 'edit', 'bash', 'subagent', 'odd_task_advance'])) // intersected with registered tools, no pwsh
     expect(r).toEqual({ stopReason: 'completed', structured: { status: 'done', summary: 's' }, outputText: 'hi' })

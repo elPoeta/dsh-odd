@@ -1,7 +1,7 @@
 /**
  * SubagentClient over ctx.subagents, per docs/subsystems/subagent.md:
- *   ctx.subagents.start(providerName, { label?, prompt: ContentBlock[], parent: Agent,
- *     signal, outputSchema?, maxDepth?, toolFilter?, persona? }) -> Promise<SubagentRun>
+ *   ctx.subagents.startActivation({ provider, label, prompt: ContentBlock[], parent,
+ *     outputSchema?, maxDepth?, toolFilter?, persona?, signal, delivery: 'caller' }) -> Promise<SubagentRun>
  *   run.result -> { output: ContentBlock[], structured?, stopReason }
  *   run.dispose() MUST always be called.
  * toolFilter is a ToolRestriction ({ allow?, deny? }). ctx.tools.restrict rejects
@@ -31,19 +31,21 @@ export function registeredToolNames(ctx: AnyCtx): string[] | undefined {
 export function createSubagentClient(ctx: AnyCtx, parent: unknown): SubagentClient {
   return {
     async run(req: RunRequest): Promise<RunResult> {
-      if (!ctx.subagents || typeof ctx.subagents.start !== 'function') {
+      if (!ctx.subagents || typeof ctx.subagents.startActivation !== 'function') {
         throw new Error('The subagents service is not available in this profile (enable the subagent plugins)')
       }
       const deny = pickKnown(req.toolDeny, registeredToolNames(ctx))
-      const run = await ctx.subagents.start(req.role.provider, {
+      const run = await ctx.subagents.startActivation({
+        provider: req.role.provider,
         label: req.label,
         prompt: [textBlock(req.prompt)],
         parent,
-        signal: req.signal,
         outputSchema: req.outputSchema,
         maxDepth: req.role.max_depth,
         ...(deny.length ? { toolFilter: { deny } } : {}),
         ...(req.role.persona ? { persona: req.role.persona } : {}),
+        signal: req.signal,
+        delivery: 'caller',
       })
       try {
         const r = await run.result

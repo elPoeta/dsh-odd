@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url'
 import { registerAll } from './host/adapter'
 
 export const name = 'dsh-odd'
-// Hard dependencies only. Both are provided by the shipped @deepseek-ai/dsh-base bundle.
-export const inject = ['commands', 'tools']
+// Hard dependencies only. All three are provided by the shipped @deepseek-ai/dsh-base bundle.
+export const inject = ['commands', 'tools', 'subagents']
 
 export interface Config { rootDir?: string; cwd?: string }
 

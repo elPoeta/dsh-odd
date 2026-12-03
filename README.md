@@ -352,7 +352,7 @@ Not yet executed on 0.2.2-rc.5 itself; do the smoke test below once.
 | `ctx.tools.register` | raw `ToolDefinition`: `name`, `description`, JSON-Schema `parameters`, mandatory `output: { schema, render }`, `execute(args, exec)` returning a string; own argument validation | `adapter.ts`, `api.ts` |
 | `exec` in a tool | `exec.agent` (calling Agent) and `exec.signal` | `odd_dispatch` |
 | `ctx.effect(fn, label)` | wraps every registration so it unloads with the plugin | `api.ts` |
-| `ctx.subagents.start(name, req)` | `prompt` as `{type:'text',text}` blocks, `parent`, `signal`, `outputSchema` (object root), `maxDepth`, `toolFilter` as `ToolRestriction { allow?, deny? }`; `run.result`, `run.dispose()` | `subagent-client.ts` |
+| `ctx.subagents.startActivation({ provider, label, prompt, parent, signal, delivery })` | `prompt` as `{type:'text',text}` blocks, `parent`, `outputSchema` (object root), `maxDepth`, `toolFilter` as `ToolRestriction { allow?, deny? }`; `delivery: 'caller'`; `run.result`, `run.dispose()` | `subagent-client.ts` |
 | `ctx.tools.schemas()` | global tool names, used to intersect the deny list (`restrict` rejects unknown names and empty filters) | `subagent-client.ts` |
 
 | Engram tools | `mcp__<serverName>__<tool>` via `@deepseek-ai/dsh-mcp-client` rows | `memory-tools.ts` |
