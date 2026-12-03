@@ -237,7 +237,7 @@ describe('the tool, brief reads and context hygiene (adapter)', () => {
     const started: any[] = []
     ;(f.ctx as any).subagents = {
       startActivation: async (spec: any) => {
-        started.push({ provider: spec.provider, request: spec })
+        started.push({ provider: spec.provider, request: spec.request })
         return {
           result: Promise.resolve({ stopReason: 'completed', structured: { status: 'done', summary: 'it is in a.ts:1', findings: ['a.ts:1 - total'] }, output: [] }),
           dispose: async () => {},

@@ -2,7 +2,9 @@ import { fileURLToPath } from 'node:url'
 import { registerAll } from './host/adapter'
 
 export const name = 'dsh-odd'
-// Hard dependencies only. All three are provided by the shipped @deepseek-ai/dsh-base bundle.
+// Hard dependencies. `subagents` is required because odd_dispatch / odd_delegate read ctx.subagents, and Cordis
+// throws `cannot get property "subagents" without inject` otherwise (found in a real session on 0.2.2-rc.5).
+// Trade-off: in a profile without the subagent plugins ODD does not load at all.
 export const inject = ['commands', 'tools', 'subagents']
 
 export interface Config { rootDir?: string; cwd?: string }

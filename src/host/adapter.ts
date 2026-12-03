@@ -12,7 +12,7 @@
  * The project is resolved PER CALL from the calling agent's session cwd
  * (agent.session.header.cwd), so state always lands in the project the session works in.
  */
-import { CommitError, commitForTask, formatCommit } from '../core/commit'
+import { CommitError, commitForTask, execGit, formatCommit } from '../core/commit'
 import { defaultExec } from '../core/exec'
 import { delegateWork, dispatchPhase, formatDelegateReport, formatReport, phaseMode } from '../core/dispatch'
 import {
@@ -36,7 +36,7 @@ import { OUTCOMES, advance, resolveInput, type Outcome } from '../core/workflow'
 import {
   checkArgs, effect, fail, objectSchema, ok, sessionCwd, sessionPreset, steerAgent, textBlock, type AnyCtx, type PropSpec,
 } from './api'
-import { createSubagentClient, registeredToolNames } from './subagent-client'
+import { createSubagentClient, getSubagents, registeredToolNames } from './subagent-client'
 
 export interface AdapterOptions {
   /** Explicit project directory (plugin config `cwd`). When omitted it is resolved per call from the session. */
@@ -95,6 +95,40 @@ export function registerAll(ctx: AnyCtx, opts: AdapterOptions): void {
     if (rawInput === 'check') return formatCheck(checkRegistry(reg, await loadConfig(cwd, rootDir, true)))
     const roots = reg.roots.map((r) => `- ${r.source}${r.exists ? '' : ' [missing]'}`).join('\n')
     return `${formatSkillList(reg)}\n\nRoots (highest precedence first):\n${roots}`
+  })
+
+  command('odd-doctor', 'Check that everything ODD needs from this harness and project is in place', undefined, async ({ agent }, cwd) => {
+    const ok = (label: string, detail = '') => `ok       ${label}${detail ? `: ${detail}` : ''}`
+    const bad = (label: string, detail: string) => `MISSING  ${label}: ${detail}`
+    const lines: string[] = []
+    lines.push(ok('project', `${cwd}${sessionPreset(agent) ? ` (preset ${sessionPreset(agent)})` : ''}`))
+    if (await isInitialized(cwd, rootDir)) {
+      try { await loadConfig(cwd, rootDir); lines.push(ok('.odd/config.yml', 'loads')) }
+      catch (e) { lines.push(bad('.odd/config.yml', message(e))) }
+    } else lines.push(bad('.odd', 'not initialized here; odd_task_create sets it up'))
+    const cfg = await loadConfig(cwd, rootDir, true).catch(() => undefined)
+    if (cfg) {
+      const report = checkRegistry(await registry(cwd), cfg)
+      lines.push(report.errors ? bad('skills', `${report.errors} error(s), ${report.warnings} warning(s); run /odd-skills check`) : ok('skills', `no errors${report.warnings ? `, ${report.warnings} warning(s)` : ''}`))
+    }
+    const subagents = getSubagents(ctx)
+    lines.push(subagents
+      ? ok('subagents service', 'found (odd_dispatch and odd_delegate can run)')
+      : bad('subagents service', 'not found: odd_dispatch and odd_delegate cannot start a subagent. Enable the subagent plugins in your profile, or run those phases inline.'))
+    const tools = registeredToolNames(ctx)
+    lines.push(tools ? ok('tools', `${tools.filter((t) => t.startsWith('odd_')).length} odd_* tools registered`) : bad('tools', 'could not read the tool registry'))
+    lines.push(typeof (agent as any)?.steer === 'function' ? ok('/odd-resume', 'agent.steer is available') : bad('/odd-resume', 'agent.steer is not available; the command will print the request for you to send'))
+    const g = await execGit(['--version'], cwd)
+    if (g.code !== 0) lines.push(bad('git', g.output.trim()))
+    else {
+      const inside = await execGit(['rev-parse', '--is-inside-work-tree'], cwd)
+      lines.push(inside.code === 0 ? ok('git', `${g.stdout.trim()}, inside a repository`) : bad('git', `${g.stdout.trim()}, but this project is not a git repository (odd_commit and the diff for reviews need one)`))
+    }
+    if (cfg?.memory.enabled) {
+      const missing = missingMemoryTools(cfg.memory.server_name, tools)
+      lines.push(missing === undefined ? bad('engram', 'could not read the tool registry') : missing.length ? bad('engram', `tools missing: ${missing.join(', ')} (see /odd-memory)`) : ok('engram', 'tools registered'))
+    }
+    return lines.join('\n')
   })
 
   command('odd-memory', 'Show the Engram integration status and how to mount the MCP server', undefined, async (_i, cwd) =>

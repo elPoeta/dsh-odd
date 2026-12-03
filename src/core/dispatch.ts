@@ -4,7 +4,7 @@ import type { ExecFn } from './exec'
 import { buildPacket } from './packet'
 import { loadResolvedSkill } from './registry'
 import { loadConfig, mutateTask, readTask } from './store'
-import { appendToSection, type Task } from './task'
+import { appendLog, appendToSection, type Task } from './task'
 import { advance, type AdvanceInput } from './workflow'
 
 export interface RunRequest {
@@ -49,15 +49,31 @@ const MAX_DETAILS_CHARS = 8000
 
 const clip = (s: string, n = 2000) => (s.length > n ? s.slice(0, n) + '…' : s)
 
-/** Runs a child and validates its report. Every failure mode becomes a `failure` string, never a throw. */
+/**
+ * The subagent could not even be started (service missing, provider unknown, capability rejected).
+ * That is a problem of the setup, not a result of the phase: it must not spend a retry or block the task.
+ */
+export class SubagentStartError extends Error {}
+
+/** Runs a child and validates its report. Every failure mode becomes a `failure` string, except a start error. */
 async function runChild(client: SubagentClient, req: RunRequest): Promise<{ report?: SubagentReport; failure?: string }> {
   try {
     const res = await client.run(req)
     if (res.stopReason !== 'completed') return { failure: `subagent ended with stopReason "${res.stopReason}"` }
     try { return { report: parseReport(res.structured) } } catch (e) { return { failure: `invalid report: ${(e as Error).message}` } }
   } catch (e) {
-    return { failure: `subagent could not run: ${(e as Error).message}` }
+    if (e instanceof SubagentStartError) throw e
+    return { failure: `subagent crashed: ${(e as Error).message}` }
   }
+}
+
+/** Trace a start failure in the Log without touching status, phase or retries, then tell the caller. */
+async function reportStartFailure(cwd: string, name: string, what: string, e: SubagentStartError, rootDir?: string): Promise<never> {
+  await mutateTask(cwd, name, (t) => appendLog(t, 'orchestrator', `${what} could not start the subagent: ${e.message}`), rootDir)
+  throw new Error(
+    `${what} could not start the subagent: ${e.message}. The task was NOT changed and no retry was used. ` +
+    `Check the setup with /odd-doctor, or run this work inline.`,
+  )
 }
 
 /**
@@ -91,9 +107,16 @@ export async function dispatchPhase(
   const prompt = buildPacket({ task, phase, skillName: skill.name, skillText: skill.text, extraSkills, role, diff, diffError })
 
   // ---- run the child; every failure mode becomes a recorded outcome
-  const { report, failure } = await runChild(deps.client, {
-    label: `${name}:${phase}`, prompt, outputSchema: REPORT_SCHEMA, role, toolDeny: effectiveDeny(role, cfg.memory.server_name), signal,
-  })
+  let child: { report?: SubagentReport; failure?: string }
+  try {
+    child = await runChild(deps.client, {
+      label: `${name}:${phase}`, prompt, outputSchema: REPORT_SCHEMA, role, toolDeny: effectiveDeny(role, cfg.memory.server_name), signal,
+    })
+  } catch (e) {
+    if (e instanceof SubagentStartError) return reportStartFailure(cwd, name, `Dispatching "${phase}"`, e, rootDir)
+    throw e
+  }
+  const { report, failure } = child
 
   // ---- independent verification (never trust "tests pass")
   const evidence: string[] = []
@@ -215,9 +238,16 @@ export async function delegateWork(
   const before = await deps.exec('git status --porcelain', cwd)
   const pathsBefore = before.code === 0 ? parsePorcelain(before.output) : undefined
 
-  const { report, failure } = await runChild(deps.client, {
-    label: `${name}:${roleName}`, prompt, outputSchema: REPORT_SCHEMA, role, toolDeny: effectiveDeny(role, cfg.memory.server_name), signal,
-  })
+  let child: { report?: SubagentReport; failure?: string }
+  try {
+    child = await runChild(deps.client, {
+      label: `${name}:${roleName}`, prompt, outputSchema: REPORT_SCHEMA, role, toolDeny: effectiveDeny(role, cfg.memory.server_name), signal,
+    })
+  } catch (e) {
+    if (e instanceof SubagentStartError) return reportStartFailure(cwd, name, `Delegating "${roleName}"`, e, rootDir)
+    throw e
+  }
+  const { report, failure } = child
 
   const warnings: string[] = []
   const evidence: string[] = []

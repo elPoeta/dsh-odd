@@ -3,7 +3,7 @@
 Organic-Driven Development orchestrator for DeepSeek Harness.
 **The markdown task file is the source of truth.** Agents are temporary executors.
 
-## Status: v0.7 (guarded commits), targeting dsh 0.2.2-rc.5
+## Status: v0.7.1 (first fixes from a real dsh session), targeting dsh 0.2.2-rc.5
 
 The orchestrator runs in the main agent. It reads and writes `.odd/tasks/<name>.md`
 through `odd_task_*` tools, guided by the `odd-orchestrator` skill. Phases listed under
@@ -119,6 +119,17 @@ the 10-15 cap with later phases as one-line themes (section `Backlog`) are slici
 `.odd/config.yml` still lists `backlog` under `workflows.plan`, change it to `[grill, to-tickets]`.
 
 Acceptance scenarios to run by hand against a real session: `evals/scenarios.md`.
+
+## When something fails: `/odd-doctor`
+
+`/odd-doctor` reports, in one screen, what ODD needs from your project and harness: the project root and preset, whether
+`.odd/config.yml` loads, the skill registry, the `subagents` service, the registered `odd_*` tools, `agent.steer`, git, and
+Engram when enabled. Each line is `ok` or `MISSING` with the reason.
+
+A subagent that cannot be STARTED (service missing, provider unknown, capability rejected) is a problem of the setup, not
+a result of the phase, so it never spends one of the phase's retries and never blocks the task: the tool returns the reason,
+the task keeps its status, and the Log notes the attempt. A child that started and then crashed, returned an invalid report
+or was aborted IS a failed attempt and does count.
 
 ## Commits (v0.7)
 
@@ -344,7 +355,7 @@ as an optional peer at exactly `0.2.2-rc.5`, and nothing in this plugin imports 
 (the core is plain Node; `src/host/*` talks to `ctx` through duck-typed calls).
 
 **Verified against the harness docs (master) and third-party plugins that state they ran on 0.2.1-rc.2.**
-Not yet executed on 0.2.2-rc.5 itself; do the smoke test below once.
+Only partly executed on 0.2.2-rc.5 so far. Verified in real sessions: tool and command registration, `output.render`, per-session cwd, `AGENTS.md` injection, the ODD preset, the `subagents` inject and `startActivation`. Still to confirm: a full `odd_dispatch` and `odd_delegate` round trip, `agent.steer` in `/odd-resume`, Engram, and `odd_commit`. Run `/odd-doctor` first: it reports which of these surfaces are present.
 
 | Surface | Shape used | Where |
 |---|---|---|
@@ -352,7 +363,8 @@ Not yet executed on 0.2.2-rc.5 itself; do the smoke test below once.
 | `ctx.tools.register` | raw `ToolDefinition`: `name`, `description`, JSON-Schema `parameters`, mandatory `output: { schema, render }`, `execute(args, exec)` returning a string; own argument validation | `adapter.ts`, `api.ts` |
 | `exec` in a tool | `exec.agent` (calling Agent) and `exec.signal` | `odd_dispatch` |
 | `ctx.effect(fn, label)` | wraps every registration so it unloads with the plugin | `api.ts` |
-| `ctx.subagents.startActivation({ provider, label, prompt, parent, signal, delivery })` | `prompt` as `{type:'text',text}` blocks, `parent`, `outputSchema` (object root), `maxDepth`, `toolFilter` as `ToolRestriction { allow?, deny? }`; `delivery: 'caller'`; `run.result`, `run.dispose()` | `subagent-client.ts` |
+| `ctx.subagents.startActivation({ provider, label, request, signal, delivery })` | **verified in a real session on 0.2.2-rc.5.** `request.prompt` as `{type:'text',text}` blocks, `parent`, `outputSchema` (object root), `maxDepth`, `toolFilter` as `ToolRestriction { allow?, deny? }`; `delivery: 'caller'`; `run.result`, `run.dispose()`. The older `ctx.subagents.start(provider, req)` is used only if `startActivation` does not exist | `subagent-client.ts` |
+| `inject` | `['commands', 'tools', 'subagents']`: reading `ctx.subagents` without declaring it throws `cannot get property "subagents" without inject` (**found in a real session**). Trade-off: in a profile without the subagent plugins ODD does not load | `index.ts` |
 | `ctx.tools.schemas()` | global tool names, used to intersect the deny list (`restrict` rejects unknown names and empty filters) | `subagent-client.ts` |
 
 | Engram tools | `mcp__<serverName>__<tool>` via `@deepseek-ai/dsh-mcp-client` rows | `memory-tools.ts` |
